@@ -48,7 +48,7 @@ After you load a save, `items.txt` in the mod folder lists every item name you c
 
 ## Build from source
 
-You need CMake 3.20+, Visual Studio 2022 (x64) and a copy of [PumpkinLoader](https://github.com/surgamingoninsulin/PumpkinLoader) for the headers.
+You need CMake 3.20+, Visual Studio (MSVC x64) and a copy of [PumpkinLoader](https://github.com/surgamingoninsulin/PumpkinLoader) for the headers.
 
 ```bat
 cmake -B build -A x64
