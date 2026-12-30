@@ -1,16 +1,18 @@
-# Builds PumpkinSkills.dll against PumpkinLoader's headers and zips the mod:
-#   PumpkinSkills-<version>.zip
+# Builds PumpkinSkills.dll against PumpkinLoader's headers, zips the mod and publishes a release:
+#   PumpkinSkills-<mod version>-<loader version>.zip     e.g. PumpkinSkills-0.2.0-0.7.3.zip
 #     PumpkinSkills/PumpkinSkills.dll, mod.json, skills.ini, skills.json, art/xp_bar_*.png
 #
-# Every push / pull request: build + upload the zip as a workflow artifact.
-# Push a tag that matches "Version" in mod.json (git tag v0.2.0 && git push origin v0.2.0)
-# to also publish it as a GitHub release.
+# mod version    = "Version" in mod.json
+# loader version = VERSION file of the PumpkinLoader it was built against
+#
+# Push to main (or run by hand from the Actions tab) -> release v<mod>-<loader> is created,
+# or its zip replaced if that release already exists. Bump "Version" in mod.json for a new release.
+# Pull requests / other branches: build only (zip kept as a workflow artifact).
 name: Build
 
 on:
   push:
     branches: ["**"]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -19,7 +21,7 @@ on:
         default: "main"
 
 permissions:
-  contents: write   # needed to create the release on tags
+  contents: write   # needed to create the release
 
 env:
   LOADER_REPO: surgamingoninsulin/PumpkinLoader
@@ -38,15 +40,16 @@ jobs:
           ref: ${{ env.LOADER_REF }}
           path: PumpkinLoader
 
-      - name: Read mod version
+      - name: Read versions
         id: ver
         shell: pwsh
         run: |
-          $v = (Get-Content mod.json -Raw | ConvertFrom-Json).Version
-          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$v") {
-            throw "Tag ${{ github.ref_name }} does not match mod.json Version ($v). Tag it v$v."
-          }
-          "version=$v" >> $env:GITHUB_OUTPUT
+          $mod = (Get-Content mod.json -Raw | ConvertFrom-Json).Version
+          $loader = (Get-Content PumpkinLoader/VERSION -TotalCount 1).Trim()
+          "mod=$mod" >> $env:GITHUB_OUTPUT
+          "loader=$loader" >> $env:GITHUB_OUTPUT
+          "name=PumpkinSkills-$mod-$loader" >> $env:GITHUB_OUTPUT
+          "tag=v$mod-$loader" >> $env:GITHUB_OUTPUT
 
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
@@ -60,25 +63,25 @@ jobs:
           cmake --build build || exit /b 1
 
       - name: Zip
-        id: out
         shell: pwsh
         run: |
-          $name = "PumpkinSkills-${{ steps.ver.outputs.version }}.zip"
           New-Item -ItemType Directory -Force release | Out-Null
-          Compress-Archive -Path build/mods/PumpkinSkills -DestinationPath "release/$name"
-          "name=$name" >> $env:GITHUB_OUTPUT
+          Compress-Archive -Path build/mods/PumpkinSkills -DestinationPath "release/${{ steps.ver.outputs.name }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: PumpkinSkills-${{ steps.ver.outputs.version }}
+          name: ${{ steps.ver.outputs.name }}
           path: build/mods/PumpkinSkills
 
       - name: Publish release
-        if: github.ref_type == 'tag'
+        if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          name: PumpkinSkills ${{ steps.ver.outputs.version }}
-          files: release/${{ steps.out.outputs.name }}
+          tag_name: ${{ steps.ver.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.ver.outputs.name }}
+          files: release/${{ steps.ver.outputs.name }}.zip
+          make_latest: true
           body: |
-            PumpkinSkills ${{ steps.ver.outputs.version }} for PumpkinLoader.
+            PumpkinSkills ${{ steps.ver.outputs.mod }} for PumpkinLoader ${{ steps.ver.outputs.loader }}.
             Unzip into the game's Mods folder (you get Mods\PumpkinSkills\...).
