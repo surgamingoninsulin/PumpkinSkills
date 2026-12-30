@@ -1,6 +1,6 @@
 # Builds PumpkinSkills.dll against PumpkinLoader's headers, zips the mod and publishes a release:
 #   PumpkinSkills-<mod version>-<loader version>.zip     e.g. PumpkinSkills-0.2.0-0.7.3.zip
-#     PumpkinSkills/PumpkinSkills.dll, mod.json, skills.ini, skills.json, art/xp_bar_*.png
+#     PumpkinSkills.dll, mod.json, skills.ini, skills.json, art/xp_bar_*.png
 #
 # mod version    = "Version" in mod.json
 # loader version = VERSION file of the PumpkinLoader it was built against
@@ -66,7 +66,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force release | Out-Null
-          Compress-Archive -Path build/mods/PumpkinSkills -DestinationPath "release/${{ steps.ver.outputs.name }}.zip"
+          Compress-Archive -Path build/mods/PumpkinSkills/* -DestinationPath "release/${{ steps.ver.outputs.name }}.zip"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -84,4 +84,4 @@ jobs:
           make_latest: true
           body: |
             PumpkinSkills ${{ steps.ver.outputs.mod }} for PumpkinLoader ${{ steps.ver.outputs.loader }}.
-            Unzip into the game's Mods folder (you get Mods\PumpkinSkills\...).
+            Unzip into the game's Mods\PumpkinSkills folder.
