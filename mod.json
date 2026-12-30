@@ -1,0 +1,9 @@
+{
+  "Name": "PumpkinSkills",
+  "Version": "0.2.0",
+  "LoaderVersion": "0.7.2",
+  "GameVersion": "1.0.6",
+  "Author": "SurGamingOnInsulin",
+  "Description": "Skill tree: earn XP by selling, harvesting and planting; spend skill points to unlock crops and recipes. Chat: !skills, !unlock <name>. K shows your XP.",
+  "Dll": "PumpkinSkills.dll"
+}

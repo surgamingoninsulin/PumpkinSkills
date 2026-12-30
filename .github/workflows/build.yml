@@ -1,0 +1,84 @@
+# Builds PumpkinSkills.dll against PumpkinLoader's headers and zips the mod:
+#   PumpkinSkills-<version>.zip
+#     PumpkinSkills/PumpkinSkills.dll, mod.json, skills.ini, skills.json, art/xp_bar_*.png
+#
+# Every push / pull request: build + upload the zip as a workflow artifact.
+# Push a tag that matches "Version" in mod.json (git tag v0.2.0 && git push origin v0.2.0)
+# to also publish it as a GitHub release.
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      loader_ref:
+        description: "PumpkinLoader branch or tag to build against"
+        default: "main"
+
+permissions:
+  contents: write   # needed to create the release on tags
+
+env:
+  LOADER_REPO: surgamingoninsulin/PumpkinLoader
+  LOADER_REF: ${{ github.event.inputs.loader_ref || 'main' }}
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Checkout PumpkinLoader
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.LOADER_REPO }}
+          ref: ${{ env.LOADER_REF }}
+          path: PumpkinLoader
+
+      - name: Read mod version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content mod.json -Raw | ConvertFrom-Json).Version
+          if ("${{ github.ref_type }}" -eq "tag" -and "${{ github.ref_name }}" -ne "v$v") {
+            throw "Tag ${{ github.ref_name }} does not match mod.json Version ($v). Tag it v$v."
+          }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build
+        shell: cmd
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPUMPKINLOADER_DIR=%CD%\PumpkinLoader || exit /b 1
+          cmake --build build || exit /b 1
+
+      - name: Zip
+        id: out
+        shell: pwsh
+        run: |
+          $name = "PumpkinSkills-${{ steps.ver.outputs.version }}.zip"
+          New-Item -ItemType Directory -Force release | Out-Null
+          Compress-Archive -Path build/mods/PumpkinSkills -DestinationPath "release/$name"
+          "name=$name" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PumpkinSkills-${{ steps.ver.outputs.version }}
+          path: build/mods/PumpkinSkills
+
+      - name: Publish release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: PumpkinSkills ${{ steps.ver.outputs.version }}
+          files: release/${{ steps.out.outputs.name }}
+          body: |
+            PumpkinSkills ${{ steps.ver.outputs.version }} for PumpkinLoader.
+            Unzip into the game's Mods folder (you get Mods\PumpkinSkills\...).

@@ -1,0 +1,38 @@
+{
+  // PumpkinSkills - skill tree / XP. F2 opens the skill tree (key in skills.ini).
+  //
+  // Items that belong to a node are LOCKED until you unlock that node with skill points:
+  // you can't buy, plant or craft them. Selling is always allowed and gives XP.
+  // A gift from an NPC unlocks that one item for free. "Free" items are never locked.
+  //
+  // Item names: after loading a save, Mods\PumpkinSkills\items.txt lists every item of the
+  // game (with the node it belongs to) and tree.txt shows the whole tree as loaded.
+
+  "XpPerPoint": 100,      // XP for the first full bar (= 1 skill point)
+  "XpGrowth": 1.1,        // every next bar needs 10% more XP
+  "StartPoints": 3,       // points a new save starts with (to pick the first crops)
+
+  "Xp": {
+    "CoinsPerXp": 10,     // selling: 1 XP per 10 coins earned
+    "Harvest": 2,         // per crop harvested
+    "Plant": 1            // per planting action
+  },
+
+  // Every seed item that no skill below covers gets its own skill automatically:
+  // "Potato_Seeds" -> skill "potato" (the seeds + the crop "Potato"), cost 1. They are sorted
+  // into the tabs Vegetables / Fruit Trees / Flowers / Herbs / Hybrids by seed price and laid
+  // out in rows: each skill needs the one before it in its row.
+  "AutoSeedNodes": true,
+  "RowsPerTab": 5,
+
+  // Tutorial items: never locked. Names (or '*' patterns) from items.txt.
+  "Free": ["Potato", "Potato_Seeds"],
+
+  // Your own skills. "Items" = item names or patterns, "Requires" = skills to unlock first,
+  // "Tab" = Vegetables, Fruit Trees, Flowers, Herbs, Hybrids or Other (default).
+  // Example (remove the // to use it; names must match items.txt):
+  "Nodes": {
+    // "pumpkin":  { "Name": "Pumpkins",  "Items": ["Pumpkin_Seeds", "Pumpkin"], "Requires": ["carrot"], "Cost": 2, "Tab": "Vegetables" },
+    // "workbench_chairs": { "Name": "Chairs", "Items": ["*Chair*"], "Cost": 1 }
+  }
+}
