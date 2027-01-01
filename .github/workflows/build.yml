@@ -5,14 +5,17 @@
 # mod version    = "Version" in mod.json
 # loader version = VERSION file of the PumpkinLoader it was built against
 #
-# Push to main (or run by hand from the Actions tab) -> release v<mod>-<loader> is created,
-# or its zip replaced if that release already exists. Bump "Version" in mod.json for a new release.
+# Every push to main that changes a file (README/LICENSE/workflow-only pushes don't), or a run
+# by hand from the Actions tab, releases a new version: if "Version" in mod.json already has a
+# release, its last number goes up by one (0.2.0 -> 0.2.1) and that change is committed back,
+# so run `git pull` before your next push. To jump to 0.3.0 yourself, set it in mod.json and push.
 # Pull requests / other branches: build only (zip kept as a workflow artifact).
 name: Build
 
 on:
   push:
     branches: ["**"]
+    paths-ignore: ["**.md", "LICENSE", ".github/**"]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -21,7 +24,11 @@ on:
         default: "main"
 
 permissions:
-  contents: write   # needed to create the release
+  contents: write   # create the release and commit the new version
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   LOADER_REPO: surgamingoninsulin/PumpkinLoader
@@ -40,16 +47,34 @@ jobs:
           ref: ${{ env.LOADER_REF }}
           path: PumpkinLoader
 
-      - name: Read versions
+      - name: Pick the versions
         id: ver
-        shell: pwsh
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
         run: |
-          $mod = (Get-Content mod.json -Raw | ConvertFrom-Json).Version
-          $loader = (Get-Content PumpkinLoader/VERSION -TotalCount 1).Trim()
-          "mod=$mod" >> $env:GITHUB_OUTPUT
-          "loader=$loader" >> $env:GITHUB_OUTPUT
-          "name=PumpkinSkills-$mod-$loader" >> $env:GITHUB_OUTPUT
-          "tag=v$mod-$loader" >> $env:GITHUB_OUTPUT
+          mod=$(sed -nE 's/.*"Version"[[:space:]]*:[[:space:]]*"([^"]*)".*/\1/p' mod.json | head -n1)
+          [ -n "$mod" ] || { echo "mod.json has no Version field" >&2; exit 1; }
+          loader=$(head -n1 PumpkinLoader/VERSION | tr -d '\r[:space:]')
+          bumped=false
+          if [ "$RELEASE" = "true" ]; then
+            tags=$(gh release list --limit 500 --json tagName -q '.[].tagName')
+            while grep -qF -e "v$mod-" <<< "$tags"; do
+              IFS=. read -r a b c <<< "$mod"
+              mod="$a.${b:-0}.$(( ${c:-0} + 1 ))"
+              bumped=true
+            done
+          fi
+          if $bumped; then
+            sed -i -E "0,/(\"Version\"[[:space:]]*:[[:space:]]*\")[^\"]*\"/s//\1$mod\"/" mod.json
+          fi
+          echo "Mod $mod (raised: $bumped), loader $loader"
+          echo "mod=$mod" >> "$GITHUB_OUTPUT"
+          echo "loader=$loader" >> "$GITHUB_OUTPUT"
+          echo "bumped=$bumped" >> "$GITHUB_OUTPUT"
+          echo "name=PumpkinSkills-$mod-$loader" >> "$GITHUB_OUTPUT"
+          echo "tag=v$mod-$loader" >> "$GITHUB_OUTPUT"
 
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
@@ -73,12 +98,26 @@ jobs:
           name: ${{ steps.ver.outputs.name }}
           path: build/mods/PumpkinSkills
 
+      - name: Commit the new version
+        id: commit
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          if [ "${{ steps.ver.outputs.bumped }}" = "true" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add mod.json
+            git commit -m "Version ${{ steps.ver.outputs.mod }} [skip ci]"
+            git push origin HEAD:main
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
       - name: Publish release
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.ver.outputs.tag }}
-          target_commitish: ${{ github.sha }}
+          target_commitish: ${{ steps.commit.outputs.sha }}
           name: ${{ steps.ver.outputs.name }}
           files: release/${{ steps.ver.outputs.name }}.zip
           make_latest: true
