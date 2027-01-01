@@ -540,6 +540,14 @@ void Text(const std::string& s, float x, float y, float scale, Color c, int alig
     draw(0, 0, c);
 }
 
+// Like Text(), but shrinks the text (never grows it) so it is at most maxW wide.
+void TextFit(const std::string& s, float x, float y, float scale, float maxW, Color c, int align = 0, bool outline = false) {
+    float w = 0, h = 0;
+    TextSize(s, scale, w, h);
+    if (w > maxW && w > 0) scale *= maxW / w;
+    Text(s, x, y, scale, c, align, outline);
+}
+
 // ---- our pixel-art images (PNG -> runs of same-coloured pixels, drawn as rectangles) ----
 struct Run { int x, y, len; Color c; };
 struct Pixmap { int w = 0, h = 0; std::vector<Run> runs; };
@@ -681,7 +689,7 @@ void DrawMenu() {
     const float u = g_ui;
     const float pw = std::min(g_sw * 0.86f, 1500 * u), ph = std::min(g_sh * 0.78f, 820 * u);
     const float px = (g_sw - pw) / 2, py = (g_sh - ph) / 2 - 30 * u;
-    const Color ink{0.29f, 0.17f, 0.07f, 1}, cream{1, 0.95f, 0.85f, 1}, orange{0.95f, 0.55f, 0.16f, 1};
+    const Color ink{0.22f, 0.12f, 0.04f, 1}, cream{1, 0.95f, 0.85f, 1}, orange{0.95f, 0.55f, 0.16f, 1};
     // window
     if (g_tex.bg) Tex(g_tex.bg, px, py, pw, ph);
     else {
@@ -690,12 +698,13 @@ void DrawMenu() {
         Rect(px + 14 * u, py + 14 * u, pw - 28 * u, ph - 28 * u, {0.93f, 0.85f, 0.68f, 0.97f});
     }
     const float ix = px + 40 * u, iw = pw - 80 * u;  // inner area
-    Text("Skill Tree", px + pw / 2, py + 26 * u, 1.4f * u, ink, 1);
+    // the header sits over the game world, not the panel: light text with a dark edge
+    Text("Skill Tree", px + pw / 2, py + 14 * u, 1.9f * u, cream, 1, true);
     char b[96];
     snprintf(b, sizeof b, "Skill points: %d", prog.points);
-    Text(b, ix + iw, py + 34 * u, 0.9f * u, ink, 2);
+    Text(b, ix + iw - 60 * u, py + 30 * u, 1.15f * u, cream, 2, true);
     snprintf(b, sizeof b, "Level %d   XP %.0f / %.0f", prog.earned + 1, prog.xp, BarSize());
-    Text(b, ix, py + 34 * u, 0.9f * u, ink, 0);
+    Text(b, ix, py + 30 * u, 1.15f * u, cream, 0, true);
     // close button
     const float cs = 44 * u, cx = px + pw - cs - 10 * u, cy = py + 10 * u;
     if (g_tex.close) Tex(g_tex.close, cx, cy, cs, cs);
@@ -715,12 +724,12 @@ void DrawMenu() {
     for (int t = 0; t < TabCount; ++t) {
         if (!count[t]) continue;
         float tw = 0, th = 0;
-        TextSize(kTabNames[t], 0.85f * u, tw, th);
-        tw += 40 * u;
+        TextSize(kTabNames[t], 1.1f * u, tw, th);
+        tw += 44 * u;
         PL_Object* tt = t == g_tab ? g_tex.tabOn : g_tex.tabOff;
         if (tt) Tex(tt, tx, tabY, tw, tabH);
         else Rect(tx, tabY, tw, tabH, t == g_tab ? Color{0.98f, 0.9f, 0.72f, 1} : Color{0.75f, 0.6f, 0.4f, 1});
-        Text(kTabNames[t], tx + tw / 2, tabY + 10 * u, 0.85f * u, t == g_tab ? ink : Color{0.4f, 0.27f, 0.13f, 1}, 1);
+        Text(kTabNames[t], tx + tw / 2, tabY + (tabH - th) / 2, 1.1f * u, t == g_tab ? ink : Color{0.3f, 0.19f, 0.08f, 1}, 1);
         if (g_click && Inside(tx, tabY, tw, tabH)) {
             g_tab = t;
             g_scroll = 0;
@@ -747,7 +756,7 @@ void DrawMenu() {
     };
     arrow(ix, "<", -1);
     arrow(ix + iw - arrowW, ">", 1);
-    const float btn = std::min(cellH - 34 * u, 76 * u);
+    const float btn = std::min(cellH - 40 * u, 76 * u);
     auto center = [&](const Node& n, float& x, float& y) {
         x = gx + (n.col - g_scroll) * cellW + cellW / 2;
         y = gy + n.row * cellH + btn / 2 + 4 * u;
@@ -784,7 +793,7 @@ void DrawMenu() {
             const float is = btn * 0.72f;
             Tex(icon->thumb, cxn - is / 2, cyn - is / 2, is, is, done || can ? Color{1, 1, 1, 1} : Color{0.45f, 0.45f, 0.45f, 0.85f});
         }
-        Text(n.name, cxn, by + btn + 2 * u, 0.62f * u, done ? Color{0.2f, 0.45f, 0.12f, 1} : ink, 1);
+        TextFit(n.name, cxn, by + btn + 3 * u, 0.95f * u, cellW - 10 * u, done ? Color{0.15f, 0.4f, 0.08f, 1} : ink, 1);
         if (Inside(bx, by, btn, btn)) {
             hover = &n;
             Rect(bx, by, btn, 3 * u, orange);
@@ -810,7 +819,7 @@ void DrawMenu() {
             info += "  - costs " + std::to_string(hover->cost) + " point" + (hover->cost == 1 ? "" : "s");
         }
     }
-    Text(info, px + pw / 2, py + ph - 52 * u, 0.75f * u, ink, 1);
+    TextFit(info, px + pw / 2, py + ph - 52 * u, 1.0f * u, pw - 80 * u, cream, 1, true);
     (void)cream;
 }
 
