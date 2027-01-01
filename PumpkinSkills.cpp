@@ -81,6 +81,7 @@ struct Config {
     // skills.ini
     int menuKey = VK_F2;
     float barScale = 2.0f, barBottom = 6.0f;  // at 1080p: pixel size, gap below the bar
+    float textScale = 1.8f;                   // the game font draws at ~9 pt at scale 1: too small to read
     std::string bgTex = "/Game/Textures/Popup_Window/window_popup.window_popup";
     std::string font = "/Game/Fonts/LondrinaSolid-Regular.LondrinaSolid-Regular";
 } cfg;
@@ -508,6 +509,7 @@ std::wstring Wide(const std::string& s) {
 }
 
 void TextSize(const std::string& s, float scale, float& w, float& h) {
+    scale *= cfg.textScale;
     std::wstring ws = Wide(s);
     FStr f{ws.c_str(), static_cast<int32_t>(ws.size() + 1), static_cast<int32_t>(ws.size() + 1)};
     pl::Call k(HudFn("GetTextSize"));
@@ -526,6 +528,7 @@ void Text(const std::string& s, float x, float y, float scale, Color c, int alig
         TextSize(s, scale, w, h);
         x -= align == 1 ? w / 2 : w;
     }
+    scale *= cfg.textScale;
     auto draw = [&](float dx, float dy, Color col) {
         pl::Call k(HudFn("DrawText"));
         k.Set<FStr>("Text", f).Set<Color>("TextColor", col).Set<float>("ScreenX", x + dx).Set<float>("ScreenY", y + dy)
@@ -729,7 +732,9 @@ void DrawMenu() {
         PL_Object* tt = t == g_tab ? g_tex.tabOn : g_tex.tabOff;
         if (tt) Tex(tt, tx, tabY, tw, tabH);
         else Rect(tx, tabY, tw, tabH, t == g_tab ? Color{0.98f, 0.9f, 0.72f, 1} : Color{0.75f, 0.6f, 0.4f, 1});
-        Text(kTabNames[t], tx + tw / 2, tabY + (tabH - th) / 2, 1.1f * u, t == g_tab ? ink : Color{0.3f, 0.19f, 0.08f, 1}, 1);
+        // the open tab is light: dark text; the other tabs are dark: light text with a dark edge
+        if (t == g_tab) Text(kTabNames[t], tx + tw / 2, tabY + (tabH - th) / 2, 1.1f * u, ink, 1);
+        else Text(kTabNames[t], tx + tw / 2, tabY + (tabH - th) / 2, 1.1f * u, Color{1, 0.93f, 0.8f, 1}, 1, true);
         if (g_click && Inside(tx, tabY, tw, tabH)) {
             g_tab = t;
             g_scroll = 0;
@@ -1011,6 +1016,7 @@ extern "C" __declspec(dllexport) int PL_ModInit(const PL_API* a, const char* mod
     cfg.menuKey = pl::IniKey(ini, "Keys", "SkillMenu", cfg.menuKey);
     cfg.barScale = pl::IniFloat(ini, "XpBar", "PixelSize", cfg.barScale);
     cfg.barBottom = pl::IniFloat(ini, "XpBar", "BottomGap", cfg.barBottom);
+    cfg.textScale = std::clamp(pl::IniFloat(ini, "Menu", "TextSize", cfg.textScale), 0.5f, 4.0f);
     char buf[260];
     GetPrivateProfileStringA("Menu", "Background", cfg.bgTex.c_str(), buf, sizeof buf, ini.c_str());
     cfg.bgTex = buf;
