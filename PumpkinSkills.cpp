@@ -494,6 +494,30 @@ void Tex(PL_Object* tex, float x, float y, float w, float h, Color tint = {1, 1,
     k.Run(g_hud);
 }
 
+// Part of a texture: source rectangle in 0..1 texture coordinates.
+void TexPart(PL_Object* tex, float x, float y, float w, float h, float u, float v, float uw, float vh) {
+    if (!tex || w <= 0 || h <= 0) return;
+    pl::Call k(HudFn("DrawTexture"));
+    k.Set<PL_Object*>("Texture", tex).Set<float>("ScreenX", x).Set<float>("ScreenY", y).Set<float>("ScreenW", w)
+        .Set<float>("ScreenH", h).Set<float>("TextureU", u).Set<float>("TextureV", v).Set<float>("TextureUWidth", uw)
+        .Set<float>("TextureVHeight", vh).Set<Color>("TintColor", Color{1, 1, 1, 1}).Set<uint8_t>("BlendMode", 2)
+        .Set<float>("Scale", 1).Set<bool>("bScalePosition", false).Set<float>("Rotation", 0);
+    k.Run(g_hud);
+}
+
+// The window texture is small (512 x 256): stretched over the whole menu it was blurry. Drawn in
+// nine pieces instead: the corners (flowers and vines) at about their own size, only the plain
+// edges and the plain middle stretched. Insets in texture pixels: left, top, right, bottom.
+void NineSlice(PL_Object* tex, float x, float y, float w, float h, float scale) {
+    const float tw = 512, th = 256, l = 96, t = 144, r = 96, b = 48;
+    const float L = l * scale, T = t * scale, R = r * scale, B = b * scale;
+    const float xs[4] = {x, x + L, x + w - R, x + w}, ys[4] = {y, y + T, y + h - B, y + h};
+    const float us[4] = {0, l / tw, 1 - r / tw, 1}, vs[4] = {0, t / th, 1 - b / th, 1};
+    for (int j = 0; j < 3; ++j)
+        for (int i = 0; i < 3; ++i)
+            TexPart(tex, xs[i], ys[j], xs[i + 1] - xs[i], ys[j + 1] - ys[j], us[i], vs[j], us[i + 1] - us[i], vs[j + 1] - vs[j]);
+}
+
 void Line(float x1, float y1, float x2, float y2, Color c) {
     pl::Call k(HudFn("DrawLine"));
     k.Set<float>("StartScreenX", x1).Set<float>("StartScreenY", y1).Set<float>("EndScreenX", x2)
@@ -613,7 +637,8 @@ void LoadMenuTextures() {
 
 // ---------------- input (mouse) ----------------
 bool g_menuOpen = false;
-int g_tab = TabVeg, g_scroll = 0;
+int g_tab = TabVeg, g_scroll = 0, g_vscroll = 0;
+int g_wheel = 0;  // mouse wheel clicks since the last frame (+ = up), from the game window
 bool g_mouseWasDown = false, g_click = false;
 float g_mx = -1, g_my = -1;
 bool g_savedCursor = true;
@@ -651,11 +676,45 @@ void SetMenuInput(bool open) {
     }
 }
 
+// The loader has no mouse wheel: listen on the game window itself (its messages arrive on the
+// game thread). While the skill menu is open the wheel scrolls the tree and the game does not see it.
+WNDPROC g_oldProc = nullptr;
+LRESULT CALLBACK WheelProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
+    if (msg == WM_MOUSEWHEEL && g_menuOpen) {
+        static int rest = 0;
+        rest += GET_WHEEL_DELTA_WPARAM(w);
+        g_wheel += rest / WHEEL_DELTA;
+        rest %= WHEEL_DELTA;
+        return 0;
+    }
+    return CallWindowProcW(g_oldProc, h, msg, w, l);
+}
+BOOL CALLBACK FindGameWindow(HWND h, LPARAM out) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(h, &pid);
+    wchar_t cls[64] = {};
+    GetClassNameW(h, cls, 64);
+    if (pid == GetCurrentProcessId() && IsWindowVisible(h) && !wcscmp(cls, L"UnrealWindow")) {
+        *reinterpret_cast<HWND*>(out) = h;
+        return FALSE;
+    }
+    return TRUE;
+}
+void HookWheel() {
+    if (g_oldProc) return;
+    HWND h = nullptr;
+    EnumWindows(FindGameWindow, reinterpret_cast<LPARAM>(&h));
+    if (h) g_oldProc = reinterpret_cast<WNDPROC>(SetWindowLongPtrW(h, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&WheelProc)));
+    if (g_oldProc) pl::Logf(kName, "mouse wheel scrolls the skill tree");
+}
+
 void OpenMenu(bool open) {
     if (open == g_menuOpen) return;
     if (open && !prog.loaded) return;
     if (open) LoadMenuTextures();
+    if (open) HookWheel();
     g_menuOpen = open;
+    g_wheel = 0;
     SetMenuInput(open);
     g_mouseWasDown = true;  // the click that opened something doesn't count
 }
@@ -694,7 +753,8 @@ void DrawMenu() {
     const float px = (g_sw - pw) / 2, py = (g_sh - ph) / 2 - 30 * u;
     const Color ink{0.22f, 0.12f, 0.04f, 1}, cream{1, 0.95f, 0.85f, 1}, orange{0.95f, 0.55f, 0.16f, 1};
     // window
-    if (g_tex.bg) Tex(g_tex.bg, px, py, pw, ph);
+    if (g_tex.bg && cfg.bgTex.find("window_popup") != std::string::npos) NineSlice(g_tex.bg, px, py, pw, ph, 1.35f * u);
+    else if (g_tex.bg) Tex(g_tex.bg, px, py, pw, ph);
     else {
         Rect(px - 6 * u, py - 6 * u, pw + 12 * u, ph + 12 * u, {0.23f, 0.13f, 0.06f, 0.97f});
         Rect(px, py, pw, ph, {0.55f, 0.36f, 0.19f, 0.97f});
@@ -738,6 +798,7 @@ void DrawMenu() {
         if (g_click && Inside(tx, tabY, tw, tabH)) {
             g_tab = t;
             g_scroll = 0;
+            g_vscroll = 0;
         }
         tx += tw + 8 * u;
     }
@@ -745,14 +806,34 @@ void DrawMenu() {
         for (int t = 0; t < TabCount; ++t)
             if (count[t]) { g_tab = t; break; }
     // tree area
-    const float gy = tabY + tabH + 18 * u, gh = py + ph - 70 * u - gy;
-    const float arrowW = 40 * u;
-    const float gx = ix + arrowW, gw = iw - 2 * arrowW;
-    const int rows = std::max(1, cfg.rowsPerTab);
-    const float cellH = std::min(gh / rows, 120 * u), cellW = 150 * u;
+    // (bottom margin: the window's frame and the info line below the tree)
+    const float gy = tabY + tabH + 18 * u, gh = py + ph - 96 * u - gy;
+    const float arrowW = 40 * u, barW = 14 * u;
+    const float gx = ix + arrowW, gw = iw - 2 * arrowW - barW - 8 * u;
+    int rows = 1;
+    for (const auto& n : cfg.nodes)
+        if (n.tab == g_tab) rows = std::max(rows, n.row + 1);
+    const float cellH = 120 * u, cellW = 150 * u;
+    const int visRows = std::max(1, static_cast<int>(gh / cellH));
     const int visCols = std::max(1, static_cast<int>(gw / cellW));
     const int cols = maxCol[g_tab] + 1;
+    // mouse wheel: up / down (with Shift: left / right)
+    if (g_wheel) {
+        if (GetAsyncKeyState(VK_SHIFT) & 0x8000) g_scroll -= g_wheel;
+        else g_vscroll -= g_wheel;
+        g_wheel = 0;
+    }
     g_scroll = std::clamp(g_scroll, 0, std::max(0, cols - visCols));
+    g_vscroll = std::clamp(g_vscroll, 0, std::max(0, rows - visRows));
+    // scroll bar (right of the tree) when not every row fits
+    if (rows > visRows) {
+        const float bx = gx + gw + arrowW + 4 * u, by = gy, bh = visRows * cellH;
+        Rect(bx, by, barW, bh, {0.45f, 0.32f, 0.18f, 0.35f});
+        const float th = std::max(30 * u, bh * visRows / rows), ty = by + (bh - th) * g_vscroll / std::max(1, rows - visRows);
+        Rect(bx, ty, barW, th, Inside(bx, by, barW, bh) ? Color{0.95f, 0.55f, 0.16f, 1} : Color{0.55f, 0.36f, 0.19f, 0.95f});
+        if (g_click && Inside(bx, by, barW, bh)) g_vscroll += g_my < ty ? -visRows : g_my > ty + th ? visRows : 0;
+        g_vscroll = std::clamp(g_vscroll, 0, std::max(0, rows - visRows));
+    }
     // scroll arrows (and the arrow keys / Q E)
     auto arrow = [&](float ax, const char* label, int dir) {
         const bool can = dir < 0 ? g_scroll > 0 : g_scroll < cols - visCols;
@@ -760,18 +841,19 @@ void DrawMenu() {
         if (can && g_click && Inside(ax, gy, arrowW, gh)) g_scroll += dir;
     };
     arrow(ix, "<", -1);
-    arrow(ix + iw - arrowW, ">", 1);
-    const float btn = std::min(cellH - 40 * u, 76 * u);
+    arrow(gx + gw, ">", 1);  // the scroll bar is right of it
+    const float btn = std::min(cellH - 44 * u, 76 * u);
     auto center = [&](const Node& n, float& x, float& y) {
         x = gx + (n.col - g_scroll) * cellW + cellW / 2;
-        y = gy + n.row * cellH + btn / 2 + 4 * u;
+        y = gy + (n.row - g_vscroll) * cellH + btn / 2 + 4 * u;
     };
-    auto visible = [&](const Node& n) { return n.col >= g_scroll && n.col < g_scroll + visCols; };
+    auto rowShown = [&](const Node& n) { return n.row >= g_vscroll && n.row < g_vscroll + visRows; };
+    auto visible = [&](const Node& n) { return rowShown(n) && n.col >= g_scroll && n.col < g_scroll + visCols; };
     // lines first
     for (const auto& n : cfg.nodes) {
         if (n.tab != g_tab || n.requires_.empty()) continue;
         const Node* r = FindNode(n.requires_[0]);
-        if (!r || r->tab != g_tab || (!visible(n) && !visible(*r))) continue;
+        if (!r || r->tab != g_tab || (!visible(n) && !visible(*r)) || !rowShown(n) || !rowShown(*r)) continue;
         float x1, y1, x2, y2;
         center(*r, x1, y1);
         center(n, x2, y2);
@@ -809,7 +891,7 @@ void DrawMenu() {
         }
     }
     // info line for the skill under the mouse
-    std::string info = "Click a blue skill to unlock it with a skill point.  F2 / Esc closes.";
+    std::string info = "Click a blue skill to unlock it with a skill point.  Mouse wheel scrolls.  F2 / Esc closes.";
     if (hover) {
         const bool done = prog.unlocked.count(hover->key) > 0;
         info = hover->name + ": ";
@@ -969,6 +1051,10 @@ void OnTick(void*, float) {
         if (pl::KeyPressed(VK_ESCAPE)) OpenMenu(false);
         if (pl::KeyPressed(VK_LEFT) || pl::KeyPressed('Q')) --g_scroll;
         if (pl::KeyPressed(VK_RIGHT) || pl::KeyPressed('E')) ++g_scroll;
+        if (pl::KeyPressed(VK_UP) || pl::KeyPressed('W')) --g_vscroll;
+        if (pl::KeyPressed(VK_DOWN) || pl::KeyPressed('S')) ++g_vscroll;
+        if (pl::KeyPressed(VK_PRIOR)) g_vscroll -= 3;
+        if (pl::KeyPressed(VK_NEXT)) g_vscroll += 3;
         if (!pl::LocalCharacter()) OpenMenu(false);
     }
     if (GetTickCount64() < g_nextCheck) return;

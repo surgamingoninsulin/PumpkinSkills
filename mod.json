@@ -3,7 +3,9 @@
   "Version": "0.2.2",
   "LoaderVersion": "0.7.2",
   "GameVersion": "1.0.6",
-  "Author": "SurGamingOnInsulin",
+  "Authors": ["SurGamingOnInsulin"],
+  "Website": "https://github.com/surgamingoninsulin/PumpkinSkills",
+  "Issues": "https://github.com/surgamingoninsulin/PumpkinSkills/issues",
   "Description": "Skill tree: earn XP by selling, harvesting and planting; spend skill points to unlock crops and recipes. Chat: !skills, !unlock <name>. K shows your XP.",
   "Dll": "PumpkinSkills.dll",
   "Dependencies": ["PumpkinDebug"]
